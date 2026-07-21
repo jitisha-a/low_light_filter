@@ -11,6 +11,9 @@ import cv2
 
 USE_RAW_TOPIC = True   # True = /image_raw, False = /image_raw/compressed 
 DISPLAY_ENABLED = False  # set True for visual debugging; however take not of possible latency in display
+SHOW_COMPARISON_PANEL = False  # only used when DISPLAY_ENABLED is True.
+                                # False = single window, just the final filtered output.
+                                # True  = side-by-side window, raw feed vs filtered output.
 
 # ============================================================
 # Aruco detector setup (compatible with OpenCV 4.x/5.x)
@@ -145,8 +148,14 @@ class ClassicalFilterNode(Node):
         filtered = run_classical_pipeline(gray, tag="CLASSICAL", logger=self.get_logger())
 
         if DISPLAY_ENABLED:
-            result = detect_and_label(filtered, "CLASSICAL", detector_tuned)
-            cv2.imshow("Classical-only Low-Light Filter", result)
+            if SHOW_COMPARISON_PANEL:
+                p_raw = detect_and_label(gray, "RAW", detector_tuned)
+                p_filtered = detect_and_label(filtered, "CLASSICAL", detector_tuned)
+                combined = np.hstack([p_raw, p_filtered])
+                cv2.imshow("Raw | Classical filtered", combined)
+            else:
+                result = detect_and_label(filtered, "CLASSICAL", detector_tuned)
+                cv2.imshow("Classical-only Low-Light Filter", result)
             cv2.waitKey(1)
 
 
