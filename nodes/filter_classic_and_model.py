@@ -206,7 +206,7 @@ class ZeroDCEClassicalFilterNode(Node):
 
         if DISPLAY_ENABLED:
             result = detect_and_label(filtered, "ZERODCE+CLASSICAL", detector_tuned)
-            cv2.imshow("Zero-DCE++ + Classical Low-Light Filter", result)
+            cv2.imshow("filter classic + ml model", result)
             cv2.waitKey(1)
 
 
