@@ -1,1 +1,27 @@
+# These are the exact pinned versions confirmed working on Ubuntu 24.04, ROS2 Jazzy, inside a conda env named zerodce++_env. 
+# See environment.yml for the full conda-based setup - this file is provided as a pip-only alternative if you're not using conda.
+#
+# Python 3.7.16 (older pin - required by these specific package versions,
+# in particular torch 1.13.1 / torchvision 0.14.1 compatibility)
 
+torch==1.13.1
+torchvision==0.14.1
+opencv-python==5.0.0.93   # note: this is opencv-python, NOT opencv-contrib-python -
+                          # cv2.aruco moved into mainline OpenCV as of 4.7+, no
+                          # contrib build needed at this version
+Pillow==7.2.0
+numpy==1.21.6
+typing-extensions==4.7.1
+
+# ============================================================
+# IMPORTANT - OpenCV API note
+# ============================================================
+# All nodes in this repo use try/except compatibility wrappers around
+# the aruco calls (Dictionary_get / DetectorParameters_create for old-style
+# OpenCV <4.7, falling back to getPredefinedDictionary / DetectorParameters
+# for 4.7+/5.x). This lets the same code run on opencv-python==5.0.0.93
+# (this env) as well as older opencv-contrib-python==4.6.x (used earlier
+# in development on a different machine) without editing the source.
+
+# ROS2 dependencies (rclpy, sensor_msgs, geometry_msgs) are NOT listed here -
+# they come from your ROS2 Jazzy installation / workspace, not pip/conda.
