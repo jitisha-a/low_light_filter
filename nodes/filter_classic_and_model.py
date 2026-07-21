@@ -35,9 +35,19 @@ from model import enhance_net_nopool  # noqa: E402  (vendored, see third_party/z
 
 USE_RAW_TOPIC = True   # True = /image_raw, False = /image_raw/compressed
 DISPLAY_ENABLED = False  # set True for debugging but heads up for latency in display
+SHOW_COMPARISON_PANEL = False  # only used when DISPLAY_ENABLED is True.
+                                # False = single window, just the final output (model+classical).
+                                # True  = side-by-side window, raw feed vs model+classical output.
 DEVICE = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 SCALE_FACTOR = 12
-
+# above is required by the pretrained Epoch99.pth checkpoint - enhance_net_nopool
+# internally downsamples the input by this factor before estimating the
+# brightening curve, then upsamples the result back (part of how
+# Zero-DCE++ stays lightweight/fast). Input H/W get cropped to a multiple
+# of this value below, since the downsample->upsample round-trip only
+# works out cleanly on exact multiples. Value copied directly from the
+# official Zero-DCE++ repo - don't change it, since the checkpoint was
+# trained assuming this exact internal scale.
 
 # ============================================================
 # Zero-DCE++ setup - loaded once at startup, not per-frame to reduce overheads
@@ -205,8 +215,19 @@ class ZeroDCEClassicalFilterNode(Node):
         filtered = run_classical_pipeline(model_enhanced_gray, tag="ZERODCE+CLASSICAL", logger=self.get_logger())
 
         if DISPLAY_ENABLED:
-            result = detect_and_label(filtered, "ZERODCE+CLASSICAL", detector_tuned)
-            cv2.imshow("filter classic + ml model", result)
+            if SHOW_COMPARISON_PANEL:
+                # crop raw to match filtered's size (Zero-DCE++ output is
+                # cropped to a multiple of SCALE_FACTOR, a few px smaller
+                # than the original frame)
+                crop_h, crop_w = filtered.shape
+                gray_cropped = gray[0:crop_h, 0:crop_w]
+                p_raw = detect_and_label(gray_cropped, "RAW", detector_tuned)
+                p_filtered = detect_and_label(filtered, "ZERODCE+CLASSICAL", detector_tuned)
+                combined = np.hstack([p_raw, p_filtered])
+                cv2.imshow("Raw | filter classic + ml model", combined)
+            else:
+                result = detect_and_label(filtered, "ZERODCE+CLASSICAL", detector_tuned)
+                cv2.imshow("filter classic + ml model", result)
             cv2.waitKey(1)
 
 
