@@ -1,0 +1,20 @@
+name: zerodce++_env
+channels:
+  - defaults
+  - conda-forge
+dependencies:
+  - python=3.7.16
+  - pip
+  - pip:
+      - torch==1.13.1
+      - torchvision==0.14.1
+      - opencv-python==5.0.0.93
+      - Pillow==7.2.0
+      - numpy==1.21.6
+      - typing-extensions==4.7.1
+
+# ROS2 dependencies (rclpy, sensor_msgs, geometry_msgs, etc) is NOT included here - it comes from your ROS2 Jazzy installation / workspace, not this conda env.
+
+# To recreate:
+#   conda env create -f environment.yml
+#   conda activate zerodce++_env
