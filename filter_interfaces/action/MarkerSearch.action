@@ -1,0 +1,11 @@
+# Goal - what marker to search for
+int32 marker_id
+---
+# Result - sent once, when the goal finishes (success, cancelled, or preempted)
+bool success
+int32 detected_id
+string message
+---
+# Feedback - published periodically while the goal is active
+string status
+int32 frames_processed
