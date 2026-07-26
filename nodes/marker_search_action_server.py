@@ -41,7 +41,7 @@ from geometry_msgs.msg import TwistStamped
 import numpy as np
 import cv2
 
-from cde3310_interfaces.action import MarkerSearch
+from filter_interfaces.action import MarkerSearch
 
 # ============================================================
 # Same tuning knobs as marker_search_node.py

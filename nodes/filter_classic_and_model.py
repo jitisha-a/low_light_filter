@@ -34,8 +34,8 @@ sys.path.append(ZERO_DCE_REPO_PATH)
 from model import enhance_net_nopool  # noqa: E402  (vendored, see third_party/zero_dce_pp/)
 
 USE_RAW_TOPIC = True   # True = /image_raw, False = /image_raw/compressed
-DISPLAY_ENABLED = False  # set True for debugging but heads up for latency in display
-SHOW_COMPARISON_PANEL = False  # only used when DISPLAY_ENABLED is True.
+DISPLAY_ENABLED = True  # set True for debugging but heads up for latency in display
+SHOW_COMPARISON_PANEL = True  # only used when DISPLAY_ENABLED is True.
                                 # False = single window, just the final output (model+classical).
                                 # True  = side-by-side window, raw feed vs model+classical output.
 DEVICE = torch.device('cuda' if torch.cuda.is_available() else 'cpu')

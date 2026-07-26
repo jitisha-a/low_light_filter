@@ -1,17 +1,22 @@
-# These are the exact pinned versions confirmed working on Ubuntu 24.04, ROS2 Jazzy, inside a conda env named zerodce++_env. 
+# These are the exact pinned versions confirmed working on Ubuntu 24.04, ROS2 Jazzy, inside a conda env named zerodce++_env.
 # See environment.yml for the full conda-based setup - this file is provided as a pip-only alternative if you're not using conda.
 #
-# Python 3.7.16 (older pin - required by these specific package versions,
-# in particular torch 1.13.1 / torchvision 0.14.1 compatibility)
+# Python must match your ROS2 Jazzy system Python (3.12.x) - rclpy is a
+# compiled extension built against that interpreter, so the env's python
+# has to be binary-compatible with it. An older python (e.g. 3.7, pinned
+# for older torch versions) can't import rclpy at all: rclpy needs
+# typing.Protocol, added in Python 3.8.
 
-torch==1.13.1
-torchvision==0.14.1
+torch==2.13.0
+torchvision==0.28.0
 opencv-python==5.0.0.93   # note: this is opencv-python, NOT opencv-contrib-python -
                           # cv2.aruco moved into mainline OpenCV as of 4.7+, no
                           # contrib build needed at this version
-Pillow==7.2.0
-numpy==1.21.6
-typing-extensions==4.7.1
+Pillow==12.3.0
+numpy==2.5.1
+typing-extensions==4.16.0
+PyYAML==6.0.3   # required by rclpy.parameter, not pulled in automatically since
+                # rclpy itself comes from the ROS2 install, not this env
 
 # ============================================================
 # IMPORTANT - OpenCV API note

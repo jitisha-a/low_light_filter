@@ -19,7 +19,7 @@ from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.executors import MultiThreadedExecutor
 
-from cde3310_interfaces.action import MarkerSearch
+from filter_interfaces.action import MarkerSearch
 
 
 class MarkerSearchClient(Node):
