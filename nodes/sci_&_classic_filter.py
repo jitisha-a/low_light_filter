@@ -23,7 +23,7 @@ import torch
 # ============================================================
 SCI_REPO_PATH = os.environ.get(
     "SCI_REPO_PATH",
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "third_party", "SCI"),
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "third_party", "sci"),
 )
 SCI_REPO_PATH = os.path.abspath(SCI_REPO_PATH)
 
@@ -234,6 +234,10 @@ class SCIClassicalFilterNode(Node):
 
         model_enhanced_bgr = run_sci(self.sci_model, bgr_frame)
         model_enhanced_gray = cv2.cvtColor(model_enhanced_bgr, cv2.COLOR_BGR2GRAY)
+        self.get_logger().info(
+            f"SCI min={model_enhanced_gray.min()}, max={model_enhanced_gray.max()}, mean={model_enhanced_gray.mean():.1f}, std={model_enhanced_gray.std():.1f}",
+            throttle_duration_sec=1.0
+        )
 
         filtered = run_classical_pipeline(model_enhanced_gray, tag="SCI+CLASSICAL", logger=self.get_logger())
 
