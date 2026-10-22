@@ -79,9 +79,11 @@ def find_passes(msgs, sign_arg, min_len, pad):
         sys.exit('/cmd_vel has no motion commands in this bag.')
 
     med = {}
+    const = {}      # share of messages within 10% of the median speed
     for s in (-1, 1):
         a = [abs(v) for _, v in moving if v * s > 0]
         med[s] = float(np.median(a)) if a else None
+        const[s] = (float(np.mean([abs(x - med[s]) <= 0.1 * med[s] for x in a])) if a else 0.0)
 
     if sign_arg == 'neg':
         sgn = -1
@@ -92,12 +94,13 @@ def find_passes(msgs, sign_arg, min_len, pad):
         if len(have) == 1:
             sgn = have[0]
         else:
-            sgn = min(have, key=lambda s: med[s])
-            ratio = max(med[-1], med[1]) / max(1e-9, min(med[-1], med[1]))
-            if ratio < 1.5:
-                print('WARNING: the two directions have similar speeds (%.3f vs %.3f m/s), so the '
-                      'auto direction pick may be wrong. Force it with --pass-sign neg|pos.'
-                      % (med[-1], med[1]))
+            # the measured pass runs at ONE constant speed; the return trip ramps down,
+            # so its speeds are spread out.  Pick the more constant direction.
+            sgn = max(have, key=lambda s: const[s])
+            if abs(const[-1] - const[1]) < 0.2:
+                print('WARNING: could not tell the pass from the return trip (constant-speed share '
+                      '%.0f%% vs %.0f%%). Force it with --pass-sign neg|pos.' % (100 * const[-1], 100 * const[1]))
+    print('Constant-speed share: negative %.0f%%, positive %.0f%%' % (100 * const[-1], 100 * const[1]))
     print('Pass direction: %s (median |vx| = %.4f m/s)' %
           ('negative vx' if sgn < 0 else 'positive vx', med[sgn] if med[sgn] else float('nan')))
 
