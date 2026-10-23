@@ -274,7 +274,8 @@ def process_frames(frames, stage, expected_id, no_marker, warmup, max_frames,
             h, w = filtered.shape[:2]
             panels = [annotate(raw_gray[0:h, 0:w], raw_corners, raw_ids, 'RAW')]
             if not stage.name.startswith('classical_only'):
-                panels.append(annotate(model_gray[0:h, 0:w], None, None, stage.name.upper() + ' (before classical)'))
+                mid_corners, mid_ids = detect_markers(model_gray)     # real detection on the model output alone
+                panels.append(annotate(model_gray[0:h, 0:w], mid_corners, mid_ids, stage.name.upper() + ' (before classical)'))
             panels.append(annotate(filtered, corners, ids, tag))
             os.makedirs(save_dir, exist_ok=True)
             cv2.imwrite(os.path.join(save_dir, '%s_f%05d.png' % (tag.replace(' ', '_'), idx)),
