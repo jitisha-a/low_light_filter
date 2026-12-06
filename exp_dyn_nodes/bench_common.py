@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 """
-shared engine for static-bag benchmark scripts (bench_zerodce.py, bench_sci.py,
-bench_mobileie.py, bench_classical.py).
+Shared engine for the static-bag benchmark scripts (bench_zerodce.py, bench_sci.py,
+bench_mobileie.py, bench_classical.py).  Keep this file next to them in nodes/.
 
-what one run does?
-
-reads every frame of ONE bag, runs   decode -> [model: pre/infer/post] -> classical -> detect
+What one run does
+-----------------
+Reads every frame of ONE bag, runs   decode -> [model: pre/infer/post] -> classical -> detect
 on each frame, with a timer around every stage, and writes one CSV row per frame.
-
-at the end it prints a summary and appends one row to <out-dir>/summary.csv.
-
+At the end it prints a summary and appends one row to <out-dir>/summary.csv.
 
 Assumption for static bags: the marker (default id 23) is fully in view in EVERY frame.
   * detection rate      = frames where id 23 was found / frames (after warm-up)
@@ -28,7 +26,6 @@ Stages (all in ms, wall clock, time.perf_counter):
   detect_ms    cv2.aruco detectMarkers on the final image
   total_ms     one outer timer around everything above
   unaccounted_ms  total - sum of stages (timer overhead; should be tiny)
-
 Not timed: reading the bag, CSV writing, saving images, the optional raw detection.
 On GPU, the device is synchronised before every timer read so GPU work is charged
 to the stage that launched it.
@@ -82,7 +79,9 @@ _clahe = cv2.createCLAHE(clipLimit=1.8, tileGridSize=(4, 4))
 # classical pipeline (identical operations to run_classical_pipeline in the nodes),
 # with a timer between steps
 # ------------------------------------------------------------------
-def run_classical_timed(gray_u8):
+def run_classical_timed(gray_u8, use_nlm=True, use_classical=True):
+    if not use_classical:      # --no-classical ablation: detector sees the model output directly
+        return gray_u8, (0.0, 0.0, 0.0, 0.0)
     t0 = now()
     gray_f = gray_u8.astype(np.float32)
     p_low, p_high = np.percentile(gray_f, [1, 99])
@@ -90,7 +89,10 @@ def run_classical_timed(gray_u8):
         p_high = p_low + 1e-3
     stretched = np.clip((gray_f - p_low) / (p_high - p_low) * 255.0, 0, 255).astype(np.uint8)
     t1 = now()
-    denoised = cv2.fastNlMeansDenoising(stretched, h=15, templateWindowSize=7, searchWindowSize=21)
+    if use_nlm:
+        denoised = cv2.fastNlMeansDenoising(stretched, h=15, templateWindowSize=7, searchWindowSize=21)
+    else:                      # --no-nlm ablation: skip the denoising step
+        denoised = stretched
     t2 = now()
     enhanced = _clahe.apply(denoised)
     t3 = now()
@@ -194,7 +196,7 @@ TIME_COLS = ['decode_ms', 'pre_ms', 'infer_ms', 'post_ms', 'model_ms',
 # main loop
 # ------------------------------------------------------------------
 def process_frames(frames, stage, expected_id, no_marker, warmup, max_frames,
-                   raw_detect, save_dir, save_every, tag):
+                   raw_detect, save_dir, save_every, tag, use_nlm=True, use_classical=True):
     """frames: iterable of (bag_time_s, payload).  Returns list of row dicts."""
     rows = []
     n_bad = 0
@@ -220,7 +222,7 @@ def process_frames(frames, stage, expected_id, no_marker, warmup, max_frames,
         T3 = now()
         model_gray = stage.post(y)
         T4 = now()
-        filtered, (c_stretch, c_nlm, c_clahe, c_unsharp) = run_classical_timed(model_gray)
+        filtered, (c_stretch, c_nlm, c_clahe, c_unsharp) = run_classical_timed(model_gray, use_nlm, use_classical)
         T5 = now()
         corners, ids = detect_markers(filtered)
         T6 = now()
@@ -271,8 +273,9 @@ def process_frames(frames, stage, expected_id, no_marker, warmup, max_frames,
         if save_this:
             h, w = filtered.shape[:2]
             panels = [annotate(raw_gray[0:h, 0:w], raw_corners, raw_ids, 'RAW')]
-            if stage.name != 'classical_only':
-                panels.append(annotate(model_gray[0:h, 0:w], None, None, stage.name.upper() + ' (before classical)'))
+            if not stage.name.startswith('classical_only'):
+                mid_corners, mid_ids = detect_markers(model_gray)     # real detection on the model output alone
+                panels.append(annotate(model_gray[0:h, 0:w], mid_corners, mid_ids, stage.name.upper() + ' (before classical)'))
             panels.append(annotate(filtered, corners, ids, tag))
             os.makedirs(save_dir, exist_ok=True)
             cv2.imwrite(os.path.join(save_dir, '%s_f%05d.png' % (tag.replace(' ', '_'), idx)),
@@ -364,6 +367,10 @@ def build_parser(description, default_device):
     ap.add_argument('--threads', type=int, default=0, help='fix OpenCV (and torch) thread count (0 = leave default)')
     ap.add_argument('--out-dir', default='results')
     ap.add_argument('--raw-detect', action='store_true', help='also run the detector on the raw frame (untimed) for a raw-vs-enhanced comparison')
+    ap.add_argument('--no-nlm', action='store_true',
+                    help='ABLATION: skip the Non-Local-Means denoising step (the model name gets a _nonlm suffix)')
+    ap.add_argument('--no-classical', action='store_true',
+                    help='ABLATION: skip ALL classical steps, detect directly on the model output (model-only; name gets _noclassical)')
     ap.add_argument('--save-dir', default=None, help='save annotated comparison PNGs here (do this in a separate run from the timing run)')
     ap.add_argument('--save-every', type=int, default=50, help='with --save-dir, save every Nth frame')
     return ap
@@ -375,6 +382,10 @@ def main(make_stage, description, default_device='auto', argv=None):
     if args.threads > 0:
         cv2.setNumThreads(args.threads)
     stage = make_stage(args.device, args.threads)
+    if args.no_classical:
+        stage.name = stage.name + '_noclassical'    # model-only; with classical_only this is the raw-frame baseline
+    elif args.no_nlm:
+        stage.name = stage.name + '_nonlm'     # keeps these runs apart from the full-pipeline runs
     os.makedirs(args.out_dir, exist_ok=True)
     bag_name = os.path.basename(os.path.normpath(args.bag))
     tag = '%s_%s_%s_run%d' % (stage.name, args.condition, bag_name, args.run)
@@ -385,7 +396,7 @@ def main(make_stage, description, default_device='auto', argv=None):
     print('Running %s on %s (device=%s, cv2 threads=%d)...' % (stage.name, args.bag, stage.device, cv2.getNumThreads()))
     rows = process_frames(iter_bag(args.bag, args.topic), stage, args.id, args.no_marker,
                           args.warmup, args.max_frames, args.raw_detect,
-                          args.save_dir, args.save_every, tag)
+                          args.save_dir, args.save_every, tag, use_nlm=not args.no_nlm, use_classical=not args.no_classical)
     if not rows:
         sys.exit('No frames processed - check the topic name with: ros2 bag info %s' % args.bag)
 
