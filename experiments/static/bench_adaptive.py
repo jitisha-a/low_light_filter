@@ -89,17 +89,9 @@ def build_parser():
     return ap
 
 
-def run(args, heavy_stage, frames=None):
-    """heavy_stage: a bc.ModelStage (Zero-DCE++).  frames: optional iterable of (t, payload) for testing."""
-    if frames is None:
-        frames = bc.iter_bag(args.bag, args.topic)
+def process_rows(args, heavy_stage, frames):
+    """Runs the adaptive pipeline over a list of (t, payload) frames and returns one row (dict) per frame."""
     bag_name = os.path.basename(os.path.normpath(args.bag))
-    frames = list(frames)
-    if args.max_frames:
-        frames = frames[:args.max_frames]
-    if not frames:
-        sys.exit('No frames read - check the topic with: ros2 bag info %s' % args.bag)
-
     # ---- warm-up of the heavy path (discarded) ----
     n_wu = min(5, len(frames))
     for _, payload in frames[:n_wu]:
@@ -199,6 +191,21 @@ def run(args, heavy_stage, frames=None):
         })
         if (idx + 1) % 200 == 0:
             print('  %d frames done...' % (idx + 1))
+
+    return rows
+
+
+def run(args, heavy_stage, frames=None):
+    """heavy_stage: a bc.ModelStage (Zero-DCE++).  frames: optional iterable of (t, payload) for testing."""
+    if frames is None:
+        frames = bc.iter_bag(args.bag, args.topic)
+    bag_name = os.path.basename(os.path.normpath(args.bag))
+    frames = list(frames)
+    if args.max_frames:
+        frames = frames[:args.max_frames]
+    if not frames:
+        sys.exit('No frames read - check the topic with: ros2 bag info %s' % args.bag)
+    rows = process_rows(args, heavy_stage, frames)
 
     os.makedirs(args.out_dir, exist_ok=True)
     tag = 'adaptive_%s_%s_run%d' % (args.condition, bag_name, args.run)

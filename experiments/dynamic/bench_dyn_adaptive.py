@@ -20,6 +20,8 @@ import sys
 import cv2
 import numpy as np
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'static'))  # shared bench_* modules
+
 import bench_common as bc
 import bench_dyn_common as dyn
 import bench_adaptive as ba
