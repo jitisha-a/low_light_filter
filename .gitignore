@@ -1,2 +1,9 @@
 __pycache__/
 *.pyc
+HANDOFF.md
+.DS_Store
+
+# ROS 2 bags never go in git (link them from a Release / Drive instead)
+*.db3
+*.mcap
+metadata.yaml

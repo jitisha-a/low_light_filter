@@ -1,32 +1,8 @@
-# These are the exact pinned versions confirmed working on Ubuntu 24.04, ROS2 Jazzy, inside a conda env named zerodce++_env.
-# See environment.yml for the full conda-based setup - this file is provided as a pip-only alternative if you're not using conda.
-#
-# Python must match your ROS2 Jazzy system Python (3.12.x) - rclpy is a
-# compiled extension built against that interpreter, so the env's python
-# has to be binary-compatible with it. An older python (e.g. 3.7, pinned
-# for older torch versions) can't import rclpy at all: rclpy needs
-# typing.Protocol, added in Python 3.8.
+# Tested with Python 3.12 and the versions in the comments (Ubuntu 24.04 + ROS 2 Jazzy, and macOS for the
+# pure-Python package). opencv-python (not -contrib) is enough: cv2.aruco is in mainline OpenCV since 4.7.
+torch>=2.0          # tested 2.13.0
+opencv-python>=4.7  # tested 5.0.0.93
+numpy>=1.24         # tested 2.5.1
+PyYAML>=6.0         # tested 6.0.3
 
-torch==2.13.0
-torchvision==0.28.0
-opencv-python==5.0.0.93   # note: this is opencv-python, NOT opencv-contrib-python -
-                          # cv2.aruco moved into mainline OpenCV as of 4.7+, no
-                          # contrib build needed at this version
-Pillow==12.3.0
-numpy==2.5.1
-typing-extensions==4.16.0
-PyYAML==6.0.3   # required by rclpy.parameter, not pulled in automatically since
-                # rclpy itself comes from the ROS2 install, not this env
-
-# ============================================================
-# IMPORTANT - OpenCV API note
-# ============================================================
-# All nodes in this repo use try/except compatibility wrappers around
-# the aruco calls (Dictionary_get / DetectorParameters_create for old-style
-# OpenCV <4.7, falling back to getPredefinedDictionary / DetectorParameters
-# for 4.7+/5.x). This lets the same code run on opencv-python==5.0.0.93
-# (this env) as well as older opencv-contrib-python==4.6.x (used earlier
-# in development on a different machine) without editing the source.
-
-# ROS2 dependencies (rclpy, sensor_msgs, geometry_msgs) are NOT listed here -
-# they come from your ROS2 Jazzy installation / workspace, not pip/conda.
+# ROS 2 packages (rclpy, sensor_msgs, rosbag2_py, ...) come from your ROS 2 install, not pip.

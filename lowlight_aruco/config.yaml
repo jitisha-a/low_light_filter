@@ -1,0 +1,26 @@
+# Settings for the adaptive pipeline. Values are the ones used in the report.
+# The ones marked SETUP-SPECIFIC should be retuned for a different camera / environment.
+
+target_id: 23              # SETUP-SPECIFIC: marker ID the fallback looks for
+
+gate:
+  threshold: 24.0          # SETUP-SPECIFIC: heavy path when smoothed mean grey level < this (0-255).
+                           # Tied to the 10 ms fixed exposure used in the experiments.
+  hysteresis: 2.0          # SETUP-SPECIFIC: back to light path only above threshold + hysteresis
+  smooth_frames: 15        # frames averaged for brightness (15 = 0.5 s at 30 fps)
+
+fallback: true             # rerun the heavy path on a frame when the light path misses target_id
+
+device: auto               # Zero-DCE++ device: auto | cpu | cuda
+
+aruco:
+  dictionary: DICT_4X4_50
+  # SETUP-SPECIFIC: tuned for small (0.7 cm) markers in low light. Any cv2.aruco.DetectorParameters field works here.
+  params:
+    adaptiveThreshConstant: 3
+    adaptiveThreshWinSizeMin: 3
+    adaptiveThreshWinSizeMax: 35
+    adaptiveThreshWinSizeStep: 4
+    minMarkerPerimeterRate: 0.02
+    polygonalApproxAccuracyRate: 0.04
+    errorCorrectionRate: 0.7
