@@ -31,11 +31,11 @@ Routing is determined by two checks:
 ![Uneven shadow over part of the marker, recovered by the detection fallback](docs/images/uneven_shadows.png)
 
 ```mermaid
-flowchart TD
-    A[Camera frame] --> B{Brightness gate<br/>mean over last 15 frames < 24}
-    B -->|below threshold| H[Full path<br/>Zero-DCE++ → denoising → classical stage<br/>~140 ms]
-    B -->|above threshold| L[Fast path<br/>classical stage only<br/>~14 ms]
-    L --> C{Target marker detected?}
+flowchart LR
+    A[Camera frame] --> B{Brightness<br/>< 24?}
+    B -->|yes| H[Full path<br/>Zero-DCE++ + denoising<br/>~140 ms]
+    B -->|no| L[Fast path<br/>classical only<br/>~14 ms]
+    L --> C{Marker<br/>found?}
     C -->|no| H
     C -->|yes| R[Detections]
     H --> R
