@@ -4,17 +4,17 @@ An adaptive image enhancement pipeline that maintains reliable ArUco marker dete
 
 Each frame receives only the processing it needs: a fast classical path handles most frames, and a learned enhancement model (Zero-DCE++) with denoising is applied only when the scene is too dark or the marker is missed.
 
-Developed and evaluated on a TurtleBot3 with a downward-facing camera as part of an NUS Undergraduate Research Opportunities Programme (UROP) project. The pipeline operates on camera frames alone and is not tied to ROS or to this robot.
+Developed as part of an NUS Undergraduate Research Opportunities Programme (UROP) project and deployed on a TurtleBot3 using ROS 2. The core pipeline is a standalone Python package, so it can also be used with any camera, independently of ROS.
 
 ![Adaptive pipeline detecting a marker on a moving TurtleBot3](docs/images/demo.gif)
 
-## Highlights
+## Key Contributions
 
-- **Evaluated on detection, not image quality.** Three lightweight enhancement models (Zero-DCE++, SCI, MobileIE) were benchmarked directly on ArUco detection rate, wrong-ID rate and latency, across four lighting conditions, using identical replayed camera data.
-- **Combining classical and learned enhancement outperforms either alone.** In very dark light, classical processing detected the marker in 4.3% of frames and the best model alone in 26.9%; combined, 68.5%.
-- **Profiling drove the design.** Non-Local Means denoising accounted for 96–97% of processing time but was only needed in the darkest and shadowed conditions, which motivated routing each frame adaptively.
-- **Failure modes explained, not just measured.** SCI's Retinex-based division amplifies sensor noise when illumination is near zero, explaining its collapse in very dark light (9.7%).
-- **Deployed on a real robot.** Integrated on a TurtleBot3 over ROS 2, where a QoS misconfiguration that caused stale-frame backlog and detections of already-passed markers was identified and fixed.
+- **Detection-based evaluation:** three lightweight enhancement models (Zero-DCE++, SCI and MobileIE) were benchmarked on ArUco detection rate, wrong-ID rate and latency, rather than on image quality, across four lighting conditions using identical replayed camera data.
+- **Classical and learned enhancement combined:** in very dark light, classical enhancement alone detected the marker in 4.3% of frames and the best model alone in 26.9%, while the combined pipeline reached 68.5%.
+- **Profiling-led design:** Non-Local Means denoising accounted for 96–97% of processing time but was only required in the darkest and shadowed conditions, which motivated routing each frame to the processing it needs.
+- **Failure analysis:** SCI's poor performance in very dark light (9.7%) was traced to its Retinex-based division, which amplifies sensor noise when the estimated illumination approaches zero.
+- **Robot integration:** the pipeline was integrated on a TurtleBot3 over ROS 2, where a QoS misconfiguration causing stale-frame backlog and detections of already-passed markers was identified and resolved.
 
 ## How it works
 
@@ -45,7 +45,7 @@ The enhanced frame is passed to the unchanged `cv2.aruco` detector with tuned pa
 
 ## Results
 
-**In very dark conditions, detection improves 16× over classical enhancement alone. In dim and dark conditions, the adaptive pipeline achieves 100% detection while running ~10× faster than applying the full path to every frame.**
+**In very dark conditions, the marker was detected in 68.5% of frames, compared with 4.3% using classical image enhancement alone. In dim and dark conditions, the adaptive pipeline detected the marker in 100% of frames at ~14 ms per frame, about 10× faster than running the full enhancement (Zero-DCE++ with denoising) on every frame (~140 ms).**
 
 ![Very dark frame (3–5 lux): raw camera input (left) and enhanced output with the marker detected (right)](docs/images/very_dark.png)
 
@@ -125,7 +125,7 @@ The node subscribes to `/image_raw/compressed` (or `/image_raw` with `-p use_raw
 
 `ros2/` also contains the marker-search action server used during development. It starts and stops processing on request, drives the robot forward, and stops on a given marker ID. It requires the `filter_interfaces` package (build it with `colcon build` in your workspace). It currently runs the earlier fixed Zero-DCE++ + classical pipeline rather than the adaptive one.
 
-> The ROS 2 node in `ros2/adaptive_filter_node.py` is new and has not yet been run on ROS.
+> `ros2/adaptive_filter_node.py` wraps the same `lowlight_aruco` package used in the experiments. The ROS 2 wrapper itself has not yet been run on hardware.
 
 ## Integrating it into your robot
 
@@ -170,7 +170,7 @@ python3 experiments/dynamic/bench_dyn_adaptive.py <bag> --condition dark --devic
 
 ## Known limitations
 
-- **The speed advantage does not yet carry over to motion.** While driving, most frames contain no marker, so the fast path finds nothing and the detection fallback runs the full path on 91–95% of frames (about 145–150 ms each). When the marker is in view, the fast path detects it in most cases. A planned improvement is to limit fallback retries to frames where a marker is expected.
+- **The speed advantage does not yet carry over to motion.** The detection fallback reruns any frame in which the fast path does not find the target marker. When the robot is driving, most frames show only the floor, so the fallback reruns nearly all of them (91–95%) through the full path, bringing the average back to ~145–150 ms per frame. When the marker is in view, the fast path usually detects it on its own. A planned improvement is to retry only when a marker may be present, for example when a marker-like shape is found but not decoded.
 - The brightness threshold of 24 is tied to a 10 ms exposure and sits only 0.2 below the darkest frame of the dark recording. It was chosen and evaluated on the same recordings.
 - Latencies were measured offline on a laptop with an RTX 3060 GPU. They exclude network transfer from the robot and would differ on other hardware, such as a Raspberry Pi.
 - Each lighting condition was recorded once, with one camera, one marker size (0.7 cm) and one floor surface. Differences of a few percentage points between pipelines may not be significant.
