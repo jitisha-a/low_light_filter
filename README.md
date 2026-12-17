@@ -1,52 +1,87 @@
-# Low-light ArUco detection with an adaptive enhancement pipeline
+# Adaptive Low-Light Enhancement for ArUco Marker Detection
 
-An adaptive image enhancement pipeline that keeps the standard OpenCV ArUco detector working in dim, very dark and unevenly shadowed scenes. Each frame gets only as much processing as it needs: a fast classical path when that's enough, and Zero-DCE++ plus denoising when it isn't.
+An adaptive image enhancement pipeline that maintains reliable ArUco marker detection in dim, very dark and unevenly shadowed conditions. It runs in front of the standard OpenCV detector, so existing detection, pose estimation and navigation code can be reused unchanged, and it requires no model training.
 
-Developed on a TurtleBot3 Burger with a downward-facing camera (NUS UROP, CDE2605). The algorithm itself only needs camera frames, so it works with any camera-based ArUco setup.
+Each frame receives only the processing it needs: a fast classical path handles most frames, and a learned enhancement model (Zero-DCE++) with denoising is applied only when the scene is too dark or the marker is missed.
 
-![Demo of the adaptive pipeline](docs/images/demo.gif)
+Developed and evaluated on a TurtleBot3 with a downward-facing camera as part of an NUS Undergraduate Research Opportunities Programme (UROP) project. The pipeline operates on camera frames alone and is not tied to ROS or to this robot.
 
-## Results
+![Adaptive pipeline detecting a marker on a moving TurtleBot3](docs/images/demo.gif)
 
-Offline replay of recorded ROS 2 bags, marker ID 23 (DICT_4X4_50, 0.7 cm), laptop with an RTX 3060.
+## Highlights
 
-- **Very dark (~3-5 lux):** the classical stage alone detects the marker in **4.3%** of frames. Zero-DCE++ followed by the classical stage detects it in **68.5%**.
-- **Dim and dark light:** the adaptive pipeline detects the marker in **100%** of frames at **14-15 ms** per frame, against about 140 ms for the heavy path alone (roughly **10x faster**).
-- **Uneven shadow:** the detection fallback raises detection from 58.3% (brightness gate only) to **70.6%**.
-- **In motion (1 and 2 cm/s):** the marker was detected on **every crossing**: 320 passes for the four initial pipelines and 80 for the adaptive one.
-
-| Very dark | Uneven shadow |
-|---|---|
-| ![Very dark: raw frame (no marker) vs Zero-DCE++ plus classical (ID 23 detected)](docs/images/very_dark.png) | ![Uneven shadow: raw frame (no marker) vs Zero-DCE++ plus classical (ID 23 detected)](docs/images/uneven_shadows.png) |
-
-Left of each image: raw frame, no marker found. Right: after Zero-DCE++ and the classical stage, marker 23 detected.
-
-Of the three lightweight models compared, Zero-DCE++ was the only one with no severe failure: SCI dropped to 9.7% in very dark light, and MobileIE to 31.0% in uneven shadow.
+- **Evaluated on detection, not image quality.** Three lightweight enhancement models (Zero-DCE++, SCI, MobileIE) were benchmarked directly on ArUco detection rate, wrong-ID rate and latency, across four lighting conditions, using identical replayed camera data.
+- **Combining classical and learned enhancement outperforms either alone.** In very dark light, classical processing detected the marker in 4.3% of frames and the best model alone in 26.9%; combined, 68.5%.
+- **Profiling drove the design.** Non-Local Means denoising accounted for 96–97% of processing time but was only needed in the darkest and shadowed conditions, which motivated routing each frame adaptively.
+- **Failure modes explained, not just measured.** SCI's Retinex-based division amplifies sensor noise when illumination is near zero, explaining its collapse in very dark light (9.7%).
+- **Deployed on a real robot.** Integrated on a TurtleBot3 over ROS 2, where a QoS misconfiguration that caused stale-frame backlog and detections of already-passed markers was identified and fixed.
 
 ## How it works
 
+The pipeline routes each frame through one of two processing paths:
+
+- **Fast path (~14 ms/frame):** classical enhancement only, consisting of percentile contrast stretching, CLAHE and unsharp masking. Sufficient for dim and dark scenes.
+- **Full path (~140 ms/frame):** Zero-DCE++ brightens the frame, followed by the classical stage with Non-Local Means denoising. Required for very dark scenes, at roughly ten times the cost.
+
+Routing is determined by two checks:
+
+1. **Brightness gate:** if the mean brightness over the last 15 frames (0.5 s) falls below a threshold, the frame is sent directly to the full path. A hysteresis margin prevents rapid switching near the threshold.
+2. **Detection fallback:** otherwise the fast path runs first. If it does not detect the target marker, for example because a local shadow covers it, the same frame is reprocessed through the full path.
+
+![Uneven shadow over part of the marker, recovered by the detection fallback](docs/images/uneven_shadows.png)
+
 ```mermaid
 flowchart TD
-    A[Camera frame] --> B[Brightness gate<br/>mean grey level over last 15 frames]
-    B -->|below 24| H[Heavy path<br/>Zero-DCE++ → stretch → NLM → CLAHE → unsharp<br/>~140 ms]
-    B -->|otherwise| L[Light path<br/>stretch → CLAHE → unsharp<br/>no model, no NLM, ~14 ms]
-    L --> C{Target ID found?}
-    C -->|no: retry| H
+    A[Camera frame] --> B{Brightness gate<br/>mean over last 15 frames < 24}
+    B -->|below threshold| H[Full path<br/>Zero-DCE++ → denoising → classical stage<br/>~140 ms]
+    B -->|above threshold| L[Fast path<br/>classical stage only<br/>~14 ms]
+    L --> C{Target marker detected?}
+    C -->|no| H
     C -->|yes| R[Detections]
     H --> R
 ```
 
-- **Light path:** contrast stretch (1st-99th percentile), CLAHE (clip 1.8, 4x4 tiles) and unsharp mask (sigma 3, amount 1.5). In dim and dark light it is as accurate as the full pipeline at about a tenth of the cost.
-- **Heavy path:** Zero-DCE++ brightens the frame, then the full classical stage runs, including Non-Local Means denoising (h=15, template 7, search 21). NLM is ~96% of the cost but is what makes very dark frames work.
-- **Brightness gate:** averages the raw frame's mean grey level over 15 frames (0.5 s at 30 fps). Below 24 it switches to the heavy path, and only switches back above 26 (hysteresis 2).
-- **Detection fallback:** a brightness gate can't see a shadow over the marker, because the frame as a whole is still bright. So if the light path misses the target ID, the heavy path is run on the same frame.
+The enhanced frame is passed to the unchanged `cv2.aruco` detector with tuned parameters (see [`lowlight_aruco/config.yaml`](lowlight_aruco/config.yaml)).
 
-All stages feed an unchanged `cv2.aruco` detector with tuned parameters (see [`lowlight_aruco/config.yaml`](lowlight_aruco/config.yaml)).
+## Results
+
+**In very dark conditions, detection improves 16× over classical enhancement alone. In dim and dark conditions, the adaptive pipeline achieves 100% detection while running ~10× faster than applying the full path to every frame.**
+
+![Very dark frame (3–5 lux): raw camera input (left) and enhanced output with the marker detected (right)](docs/images/very_dark.png)
+
+Detection rate (% of frames), static recordings:
+
+| Lighting | Classical only | Full path on every frame | **Adaptive pipeline** | Adaptive latency |
+|---|---|---|---|---|
+| Dim (15–20 lux) | 94.5 | 97.9 | **100.0** | **13.7 ms** (vs 141.5) |
+| Dark (5–15 lux) | 98.9 | 97.3 | **100.0** | **15.0 ms** (vs 142.2) |
+| Very dark (3–5 lux) | 4.3 | 68.5 | **68.5** | 138.6 ms (full path) |
+| Uneven shadow | 59.2 | 70.2 | **70.6** | 73.3 ms (vs 139.0) |
+
+In dynamic tests at 1 and 2 cm/s, the marker was detected on all 80 passes.
+
+<details>
+<summary>Model selection: Zero-DCE++ vs SCI vs MobileIE</summary>
+
+Detection rate (%), each model followed by the classical stage:
+
+| Lighting | Zero-DCE++ | SCI | MobileIE |
+|---|---|---|---|
+| Dim | 97.9 | 79.6 | **98.8** |
+| Dark | **97.3** | 91.0 | 94.1 |
+| Very dark | **68.5** | 9.7 | 55.3 |
+| Uneven shadow | **70.2** | 66.2 | 31.0 |
+
+Zero-DCE++ was selected as the only model that remained robust across all four conditions. SCI degraded sharply in very dark light, where its Retinex-based division amplifies sensor noise, and MobileIE under uneven shadow.
+</details>
+
+*All results from offline replay of recorded ROS 2 bags on a laptop with an RTX 3060 GPU. Full methodology in the [report](docs/report.pdf).*
 
 ## Quickstart (any camera, no ROS)
 
 ```bash
-git clone <this repo> && cd <repo>
+git clone https://github.com/jitisha-a/low_light_filter.git
+cd low_light_filter
 pip install -r requirements.txt
 ```
 
@@ -55,72 +90,75 @@ import cv2
 from lowlight_aruco import AdaptivePipeline
 
 pipe = AdaptivePipeline()                 # loads lowlight_aruco/config.yaml and Zero-DCE++
-cap = cv2.VideoCapture(0)                 # webcam, or a video file path
+cap = cv2.VideoCapture(0)                 # webcam index, or a video file path
+
 while True:
     ok, frame = cap.read()                # BGR frame
     if not ok:
         break
     result = pipe.process(frame)
-    print(result.path, result.ids)        # 'light' / 'heavy' / 'fallback', detected IDs
-    # result.enhanced is the greyscale image the detector ran on, result.corners the marker corners
+    print(result.path, result.ids)        # path taken ('light' = fast, 'heavy' = full, 'fallback'), detected IDs
+    # result.enhanced: the greyscale image passed to the detector
+    # result.corners: the detected marker corners
 ```
 
 Ready-made scripts:
 
 ```bash
-python3 examples/run_on_video.py my_video.mp4 --out annotated.mp4   # prints detection rate, paths taken, timing
+python3 examples/run_on_video.py my_video.mp4 --out annotated.mp4   # detection rate, paths taken and timing
 python3 examples/webcam_demo.py                                     # live side-by-side view
 ```
 
-Keep one `AdaptivePipeline` per camera stream, since the brightness gate remembers the last 15 frames. Pass `device='cpu'` or `'cuda'` to choose where Zero-DCE++ runs (the default is `auto`).
+Use one `AdaptivePipeline` instance per camera stream, since the brightness gate keeps a history of the last 15 frames. Pass `device='cpu'` or `device='cuda'` to choose where Zero-DCE++ runs (default: `auto`).
 
 ## Using it with ROS 2
 
-Tested setup: Ubuntu 24.04, ROS 2 Jazzy, Python 3.12. The Python env must use the same Python version as ROS (3.12 for Jazzy), otherwise `rclpy` won't import.
+Tested setup: Ubuntu 24.04, ROS 2 Jazzy, Python 3.12. The Python environment must use the same Python version as ROS (3.12 for Jazzy), otherwise `rclpy` will not import.
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-pip install -r requirements.txt          # inside a venv/conda env on Python 3.12
+pip install -r requirements.txt          # inside a venv or conda env on Python 3.12
 python3 ros2/adaptive_filter_node.py --ros-args -p device:=cuda
 ```
 
-The node subscribes to `/image_raw/compressed` (or `/image_raw` with `-p use_raw:=true`) and publishes `~/enhanced`, `~/ids` and `~/path`. The image subscription uses **BEST_EFFORT QoS with depth 1**, so only the newest frame is processed. With RELIABLE and depth 10, frames queued up whenever processing lagged, and the robot reported markers it had already driven past.
+The node subscribes to `/image_raw/compressed` (or `/image_raw` with `-p use_raw:=true`) and publishes `~/enhanced`, `~/ids` and `~/path`. The image subscription uses **BEST_EFFORT QoS with depth 1**, so only the newest frame is processed. With RELIABLE QoS and depth 10, frames queued whenever processing lagged, and the robot reported markers it had already passed.
 
-`ros2/` also contains the marker-search action server used during development: it starts and stops processing on request, drives the robot forward, and stops when it sees a given marker ID. It needs the `filter_interfaces` package (build it with `colcon build` in your workspace). Note that it still runs the earlier fixed Zero-DCE++ + classical pipeline, not the adaptive one.
+`ros2/` also contains the marker-search action server used during development. It starts and stops processing on request, drives the robot forward, and stops on a given marker ID. It requires the `filter_interfaces` package (build it with `colcon build` in your workspace). It currently runs the earlier fixed Zero-DCE++ + classical pipeline rather than the adaptive one.
 
-> The ROS 2 node in `ros2/adaptive_filter_node.py` is new and has **not been run on ROS yet**. See [Testing status](#testing-status).
+> The ROS 2 node in `ros2/adaptive_filter_node.py` is new and has not yet been run on ROS.
 
-## Integrating it into your robot (e.g. CDE3310)
+## Integrating it into your robot
 
-The algorithm itself doesn't need changes. Only these values are specific to the setup and live in [`lowlight_aruco/config.yaml`](lowlight_aruco/config.yaml):
+The algorithm itself does not need to change. Only the following values are specific to the setup, and they live in [`lowlight_aruco/config.yaml`](lowlight_aruco/config.yaml):
 
 | Setting | Value used | When to change it |
 |---|---|---|
-| `gate.threshold` | 24 | Always check it for your camera. It depends on exposure (fixed at 10 ms here). |
+| `gate.threshold` | 24 | Always verify for your camera. It depends on exposure (fixed at 10 ms in this project). |
 | `gate.hysteresis` | 2 | Usually fine as is. |
-| `target_id` | 23 | Set to the marker you're looking for. The fallback retries until it sees this ID. |
-| `aruco.params` | tuned for 0.7 cm markers in low light | If your markers are much bigger or further away, start from these and re-test. |
+| `target_id` | 23 | Set to the marker you are looking for. The detection fallback triggers when this ID is not found. |
+| `aruco.params` | Tuned for 0.7 cm markers in low light | Re-test if your markers are much larger or further from the camera. |
 
-**Picking the threshold:**
-1. Fix your camera's exposure (auto exposure changes brightness from frame to frame, which defeats the gate).
-2. Record a short clip in the darkest light where the light path still works, and one where it doesn't.
+**Choosing the brightness threshold:**
+1. Fix the camera's exposure. Auto exposure changes brightness from frame to frame, which defeats the gate.
+2. Record a short clip in the darkest light where the fast path still works, and one where it does not.
 3. Run `examples/run_on_video.py --out annotated.mp4` on both. The overlay shows the smoothed brightness.
-4. Put the threshold in the gap between the two clips. In the report the gap was narrow: very dark never went above 22.9, dark never went below 24.2.
+4. Set the threshold in the gap between the two clips. In this project the gap was narrow: the very dark recording never exceeded 22.9, and the dark recording never fell below 24.2.
 
-If you have ROS bags, `experiments/static/bag_features.py` writes the per-frame brightness to a CSV.
+If you have ROS bags, `experiments/static/bag_features.py` writes per-frame brightness to a CSV.
 
-<!-- TODO: setup photos, e.g. docs/images/turtlebot_setup.jpg and docs/images/camera_mount.jpg -->
-Test setup: IMX219 camera mounted under a TurtleBot3 Burger, facing the floor, with a Raspberry Pi 4 streaming frames to a laptop over ROS 2.
+![TurtleBot3 test setup with the downward-facing camera](docs/images/turtlebot_setup.jpg)
+
+Test setup: IMX219 camera mounted under a TurtleBot3 Burger facing the floor, with a Raspberry Pi 4 streaming frames to a laptop over ROS 2.
 
 ## Reproducing the experiments
 
-[`experiments/`](experiments/) has the benchmark scripts and the per-frame CSVs behind every number in the report.
+[`experiments/`](experiments/) contains the benchmark scripts and the per-frame CSVs behind every number in the report.
 
-- `experiments/static/`: robot held still over the marker, 4 lighting conditions (dim, dark, very dark, uneven shadow). Includes the model comparison (classical only, and Zero-DCE++, SCI or MobileIE plus classical), the no-NLM and model-only ablations (`--no-nlm`, `--no-classical`), and the adaptive pipeline (`bench_adaptive.py`). Results are in `results/`, `results_adaptive/` (gate only) and `results_adaptive_fb/` (gate with fallback).
-- `experiments/dynamic/`: robot driven over the marker about 20 times per bag, at 1 and 2 cm/s, in dim and dark light. Results are scored per pass, in `results_dyn/` and `results_dyn_adaptive/`.
+- `experiments/static/`: robot held stationary over the marker in four lighting conditions (dim, dark, very dark, uneven shadow). Includes the model comparison (classical only, and Zero-DCE++, SCI or MobileIE followed by the classical stage), the no-NLM and model-only ablations (`--no-nlm`, `--no-classical`), and the adaptive pipeline (`bench_adaptive.py`). Results are in `results/`, `results_adaptive/` (brightness gate only) and `results_adaptive_fb/` (with detection fallback).
+- `experiments/dynamic/`: robot driven over the marker about 20 times per recording, at 1 and 2 cm/s, in dim and dark light. Results are scored per pass, in `results_dyn/` and `results_dyn_adaptive/`.
 - `experiments/old_ros_nodes/`: the original per-model ROS 2 nodes from before the adaptive pipeline.
 
-Each `summary*.csv` has one row per run. The scripts read ROS 2 bags directly, so ROS must be sourced:
+Each `summary*.csv` contains one row per run. The scripts read ROS 2 bags directly, so ROS must be sourced:
 
 ```bash
 python3 experiments/static/bench_zerodce.py <bag> --condition vdark --device cuda
@@ -128,33 +166,21 @@ python3 experiments/static/bench_adaptive.py <bag> --condition uneven --device c
 python3 experiments/dynamic/bench_dyn_adaptive.py <bag> --condition dark --device cuda
 ```
 
-<!-- TODO: link to the bags (GitHub Release or Drive). Bags are not stored in git. -->
+<!-- TODO: link to the recorded bags (GitHub Release or Drive). Bags are not stored in git. -->
 
 ## Known limitations
 
-- **The speed advantage is lost in motion.** When driving, most frames don't contain a marker, so the light path misses and the fallback runs the heavy path on 91-95% of frames (about 145-150 ms each). When the marker *is* in view, the light path mostly catches it. Future fix: only retry on frames where a marker is expected.
-- The threshold of 24 is tied to a 10 ms exposure and sits only 0.2 below the darkest "dark" frame. It was chosen and evaluated on the same recordings.
-- Latencies are offline, on a laptop with an RTX 3060. They don't include WiFi transfer from the robot, and they would differ on a Raspberry Pi.
+- **The speed advantage does not yet carry over to motion.** While driving, most frames contain no marker, so the fast path finds nothing and the detection fallback runs the full path on 91–95% of frames (about 145–150 ms each). When the marker is in view, the fast path detects it in most cases. A planned improvement is to limit fallback retries to frames where a marker is expected.
+- The brightness threshold of 24 is tied to a 10 ms exposure and sits only 0.2 below the darkest frame of the dark recording. It was chosen and evaluated on the same recordings.
+- Latencies were measured offline on a laptop with an RTX 3060 GPU. They exclude network transfer from the robot and would differ on other hardware, such as a Raspberry Pi.
 - Each lighting condition was recorded once, with one camera, one marker size (0.7 cm) and one floor surface. Differences of a few percentage points between pipelines may not be significant.
-- Without NLM the light path returns more wrong-ID detections (up to ~34 per 1,000 frames in dark light). These are other IDs, not false detections of the target ID, and false detections of the target were not measured.
-- On the TurtleBot3 the marker is fully visible for only about 15 frames at 1 cm/s. That is a limit of the camera mounting, not of the algorithm.
+- Without denoising, the fast path returns more wrong-ID detections (up to ~34 per 1,000 frames in dark light). These are other marker IDs, not false detections of the target; false detections of the target were not measured.
+- On the TurtleBot3 setup, the marker is fully visible for only about 15 frames at 1 cm/s. This is a limit of the camera mounting, not of the algorithm.
 
-## Testing status
+## Credits
 
-| Part | Status |
-|---|---|
-| `lowlight_aruco` package | Checked on macOS against the original benchmark code: the classical stage, Zero-DCE++ output and the path/IDs for every frame match exactly on synthetic test frames. Not yet re-run on the recorded bags. |
-| `examples/run_on_video.py` | Run on a synthetic test video. |
-| `examples/webcam_demo.py` | Not run yet. |
-| `ros2/adaptive_filter_node.py` | Not run yet (needs Ubuntu + ROS 2). |
-| `ros2/marker_search_action_server.py`, `examples/demo_viewer.py`, `experiments/` | Run on the robot / bags during the project. Only file paths changed in this restructure. |
+Developed as part of the NUS Undergraduate Research Opportunities Programme (UROP).
 
-## Acknowledgements and credits
+Enhancement models: Zero-DCE++ (Li, Guo and Loy, TPAMI 2021), SCI (Ma et al., CVPR 2022) and MobileIE (Yan et al., ICCV 2025). Their code and weights are included with attribution; licenses and citations are in [`third_party/ATTRIBUTION.md`](third_party/ATTRIBUTION.md).
 
-Thanks to my supervisor and the NUS UROP programme. <!-- TODO: supervisor name -->
-
-Model credits: Zero-DCE++ (Li, Guo and Loy, TPAMI 2021), SCI (Ma et al., CVPR 2022) and MobileIE (Yan et al., ICCV 2025). Their code and weights are vendored with attribution. Licenses and citations are in [`third_party/ATTRIBUTION.md`](third_party/ATTRIBUTION.md).
-
-## License
-
-Third-party models keep their own licenses (see [`third_party/ATTRIBUTION.md`](third_party/ATTRIBUTION.md)). **Zero-DCE++ is CC BY-NC 4.0 (non-commercial only)**, so the full pipeline can't be used commercially.
+**Note:** Zero-DCE++ is licensed under CC BY-NC 4.0 (non-commercial use only), so the full pipeline cannot be used commercially.
