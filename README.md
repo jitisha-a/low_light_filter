@@ -4,7 +4,7 @@ An adaptive image enhancement pipeline that keeps the standard OpenCV ArUco dete
 
 Developed on a TurtleBot3 Burger with a downward-facing camera (NUS UROP, CDE2605). The algorithm itself only needs camera frames, so it works with any camera-based ArUco setup.
 
-<!-- TODO: demo GIF of the uneven-shadow case, e.g. docs/images/demo.gif -->
+![Demo of the adaptive pipeline](docs/images/demo.gif)
 
 ## Results
 
@@ -14,6 +14,12 @@ Offline replay of recorded ROS 2 bags, marker ID 23 (DICT_4X4_50, 0.7 cm), lapto
 - **Dim and dark light:** the adaptive pipeline detects the marker in **100%** of frames at **14-15 ms** per frame, against about 140 ms for the heavy path alone (roughly **10x faster**).
 - **Uneven shadow:** the detection fallback raises detection from 58.3% (brightness gate only) to **70.6%**.
 - **In motion (1 and 2 cm/s):** the marker was detected on **every crossing**: 320 passes for the four initial pipelines and 80 for the adaptive one.
+
+| Very dark | Uneven shadow |
+|---|---|
+| ![Very dark: raw frame (no marker) vs Zero-DCE++ plus classical (ID 23 detected)](docs/images/very_dark.png) | ![Uneven shadow: raw frame (no marker) vs Zero-DCE++ plus classical (ID 23 detected)](docs/images/uneven_shadows.png) |
+
+Left of each image: raw frame, no marker found. Right: after Zero-DCE++ and the classical stage, marker 23 detected.
 
 Of the three lightweight models compared, Zero-DCE++ was the only one with no severe failure: SCI dropped to 9.7% in very dark light, and MobileIE to 31.0% in uneven shadow.
 
